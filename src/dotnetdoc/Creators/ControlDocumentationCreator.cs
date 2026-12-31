@@ -2,10 +2,12 @@
 using System.Collections.Generic;
 using System.Diagnostics.Contracts;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using dotnetdoc.Writers;
@@ -114,6 +116,15 @@ namespace dotnetdoc.Creators
 
 		private static void SaveSnapshotAsync(IFilesystem filesystem, BitmapSource screenshot, string destination)
 		{
+			if (filesystem.FileExists(destination))
+			{
+				using (var previous = filesystem.OpenRead(destination))
+				{
+					if (HasSamePixels(previous, screenshot))
+						return;
+				}
+			}
+
 			var encoder = new PngBitmapEncoder();
 			using (var stream = new MemoryStream())
 			{
@@ -130,6 +141,39 @@ namespace dotnetdoc.Creators
 					stream.CopyTo(fileStream);
 				}
 			}
+		}
+
+		private static bool HasSamePixels(Stream previous, BitmapSource screenshot)
+		{
+			BitmapFrame frame;
+			try
+			{
+				frame = new PngBitmapDecoder(previous, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+			}
+			catch (Exception e) when (e is FileFormatException || e is NotSupportedException)
+			{
+				// Replace incomplete or unreadable PNGs with a fresh snapshot.
+				return false;
+			}
+
+			if (frame.PixelWidth != screenshot.PixelWidth || frame.PixelHeight != screenshot.PixelHeight)
+				return false;
+
+			var oldImage = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+			var newImage = new FormatConvertedBitmap(screenshot, PixelFormats.Bgra32, null, 0);
+			var stride = screenshot.PixelWidth * 4;
+			var oldRow = new byte[stride];
+			var newRow = new byte[stride];
+			for (var y = 0; y < screenshot.PixelHeight; ++y)
+			{
+				var row = new Int32Rect(0, y, screenshot.PixelWidth, 1);
+				oldImage.CopyPixels(row, oldRow, stride, 0);
+				newImage.CopyPixels(row, newRow, stride, 0);
+				if (!oldRow.SequenceEqual(newRow))
+					return false;
+			}
+
+			return true;
 		}
 	}
 }

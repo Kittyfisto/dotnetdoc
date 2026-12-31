@@ -2,6 +2,7 @@
 using System.IO;
 using System.Threading;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using dotnetdoc.Creators;
 using dotnetdoc.WpfLibrary;
@@ -46,6 +47,49 @@ namespace dotnetdoc.Test.Creators
 			var creator = Create<SomeButton>();
 			var name = creator.AddImage(new BitmapImage(), "40%");
 			name.Should().NotContain("%", "because special characters should've been stripped from the actual filename");
+		}
+
+		[Test]
+		public void TestSamePixelsKeepOriginalPng()
+		{
+			var path = RenderPixel(PixelFormats.Bgr24, 42, 0, 0);
+			var original = _filesystem.ReadAllBytes(path);
+
+			RenderPixel(PixelFormats.Pbgra32, 42, 0, 0, 255);
+
+			_filesystem.ReadAllBytes(path).Should().Equal(original);
+		}
+
+		[Test]
+		public void TestChangedPixelReplacesPng()
+		{
+			var path = RenderPixel(PixelFormats.Pbgra32, 42, 0, 0, 255);
+			var original = _filesystem.ReadAllBytes(path);
+
+			RenderPixel(PixelFormats.Pbgra32, 43, 0, 0, 255);
+
+			_filesystem.ReadAllBytes(path).Should().NotEqual(original);
+		}
+
+		[Test]
+		public void TestInvalidPngIsReplaced()
+		{
+			var path = RenderPixel(PixelFormats.Pbgra32, 42, 0, 0, 255);
+			var original = _filesystem.ReadAllBytes(path);
+			_filesystem.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+
+			RenderPixel(PixelFormats.Pbgra32, 42, 0, 0, 255);
+
+			_filesystem.ReadAllBytes(path).Should().Equal(original);
+		}
+
+		private string RenderPixel(PixelFormat format, params byte[] pixel)
+		{
+			var creator = Create<SomeButton>();
+			var bitmap = BitmapSource.Create(1, 1, 96, 96, format, null, pixel, pixel.Length);
+			var name = creator.AddImage(bitmap, "Pixel");
+			Render(creator);
+			return Path.Combine(RootDirectory, name);
 		}
 
 		private IReadOnlyList<string> GetScreenshots()
